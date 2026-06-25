@@ -1,0 +1,9 @@
+name: investor-portfolio
+title: Investor Portfolio Brain
+schema_pack: gbrain-investor
+description: Demo brain for a VC supporting ~30 portfolio companies — a live brain per company for founder-call prep, cross-portfolio pattern matching, and a continuous diligence loop that tracks whether founders did what they said.
+suggested_questions:
+  - I have a founder call with Northwind Labs tomorrow — what's the real state and the one question that matters?
+  - Are any of my portfolio companies stuck on the same problem, and who already solved it?
+  - Did Lumen Analytics hit the $20k MRR they committed to at the seed round?
+  - Where are founders' monthly updates hiding bad news?

@@ -29,6 +29,27 @@ as good as (1) how well its data answers the customer's *killer demo* questions 
 (2) how faithfully it uses GBrain's real schema instead of ad-hoc markdown. This skill
 walks the full path from "here's the use case" to a switched, verified brain.
 
+## This is collaborative — confirm key decisions, don't barrel ahead
+
+A demo brain encodes a lot of opinionated choices (cast, schema, the planted
+contradictions, the numbers). Getting them wrong is expensive to unwind after the corpus
+is written. So **stop at the decision checkpoints below and confirm with the user before
+doing the expensive/hard-to-reverse work.** At each checkpoint, present a concrete
+*recommendation with 2-4 options* (use AskUserQuestion) — not an open-ended "what do you
+want?". State your default and reasoning, let the user redirect, then proceed.
+
+The mandatory checkpoints (details in-phase):
+1. **After Phase 1** — the brief: persona, the killer demos as Q→payoff, scope, and the
+   fictional cast direction.
+2. **After Phase 2** — the schema-pack choice, *and* any change to the sidecar/tooling it
+   implies (e.g. adding `--schema-pack`). Never modify the user's tooling without an OK.
+3. **After Phase 4 (before authoring)** — the data plan / story bible: the entity list,
+   the planted contradictions, and the canonical numbers.
+4. **Phase 5** — whether to fan out to subagents.
+
+Between checkpoints, keep moving without nagging. Don't ask about things you can infer or
+that have an obvious default — ask about the things that actually change the outcome.
+
 ## What this repo gives you (mechanics)
 
 This repo is the `gbrain-demo` sidecar. A **demo pack** = `demo.yaml` + `storyboard.md`
@@ -123,6 +144,11 @@ genuinely cannot infer — prefer sensible defaults and state them):
 Output of this phase: a short **brief** (persona, 1-3 killer demos as Q→payoff, golden
 data list, scope). Put it at the top of the pack's `storyboard.md` as you go.
 
+> ✋ **Checkpoint 1 — confirm the brief.** Show the persona, the killer demos as
+> literal Q→payoff, the proposed scope (N hero entities + breadth), and the fictional
+> cast direction (fund/company/founder naming). Get an OK or corrections before any
+> schema or data work. Use AskUserQuestion with a recommended default.
+
 ## Phase 2 — Check for an existing schema pack (reuse before inventing)
 
 GBrain ships several schema packs. Reusing one gives you canonical page types, link
@@ -153,7 +179,12 @@ Decide and tell the user:
   Then still map your types onto canonical ones where possible (`person`, `company`,
   `deal`, `email`, `project`, `note`) so paths and aliases line up.
 
-Confirm the choice with AskUserQuestion if it changes effort materially.
+> ✋ **Checkpoint 2 — confirm the schema pack + tooling impact.** Present the recommended
+> pack and how each killer demo maps onto its primitives. If reuse implies a change to
+> the sidecar or any tooling the user owns (e.g. adding a `--schema-pack` pass-through to
+> `bin/gbrain-demo`, or a manual init), **call that out and get explicit approval before
+> writing code** — do not modify the user's tooling unprompted. Offer the alternative
+> (manual one-off init) so they can choose. Use AskUserQuestion.
 
 ## Phase 3 — Propose the schema (general design)
 
@@ -203,6 +234,11 @@ Rules that make demos land:
   the canonical numbers in a "story bible" before authoring (Phase 5).
 - **Seed the cross-links** the demo's "connection" moment relies on.
 - Breadth via mention, depth via the hero entities only.
+
+> ✋ **Checkpoint 3 — confirm the data plan before authoring.** This is the most important
+> gate: once the corpus is written, changing the cast or numbers is costly. Show the
+> entity list (companies + people with their fictional names), the planted contradiction
+> for each demo, and the canonical numbers table. Get an OK or edits before Phase 5.
 
 ## Phase 5 — Plan & generate realistic data (subagents optional)
 
