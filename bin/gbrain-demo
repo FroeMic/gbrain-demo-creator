@@ -37,8 +37,8 @@ gbrain-demo — local demo brain manager
 Usage:
   gbrain-demo setup
   gbrain-demo list
-  gbrain-demo create <pack> [--name <brain>] [--force] [--no-embeddings]
-  gbrain-demo create-empty <name> [--force] [--no-embeddings]
+  gbrain-demo create <pack> [--name <brain>] [--force] [--no-embeddings] [--schema-pack <pack>]
+  gbrain-demo create-empty <name> [--force] [--no-embeddings] [--schema-pack <pack>]
   gbrain-demo switch <brain|real>
   gbrain-demo pack <brain> --name <pack> [--force]
   gbrain-demo delete <brain> [--yes]
@@ -157,6 +157,7 @@ parse_name_force() {
   PARSED_NAME="$default_name"
   PARSED_FORCE="false"
   PARSED_EMBEDDINGS="true"
+  PARSED_SCHEMA_PACK=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --name)
@@ -172,11 +173,23 @@ parse_name_force() {
         PARSED_EMBEDDINGS="false"
         shift
         ;;
+      --schema-pack)
+        [ "$#" -ge 2 ] || die "--schema-pack requires a value"
+        PARSED_SCHEMA_PACK="$2"
+        shift 2
+        ;;
       *)
         die "Unknown flag: $1"
         ;;
     esac
   done
+}
+
+# Read `schema_pack:` from a pack's demo.yaml, if present. Prints nothing otherwise.
+schema_pack_from_yaml() {
+  local yaml="$1"
+  [ -f "$yaml" ] || return 0
+  awk -F':[[:space:]]*' '/^schema_pack:/{gsub(/["'\''[:space:]]/,"",$2); print $2; exit}' "$yaml"
 }
 
 embedding_init_args() {
@@ -194,12 +207,17 @@ embedding_init_args() {
 init_brain() {
   local home="$1"
   local embeddings="${2:-true}"
+  local schema_pack="${3:-}"
+  local -a INIT_ARGS=(--pglite --non-interactive)
+  if [ -n "$schema_pack" ]; then
+    INIT_ARGS+=(--schema-pack "$schema_pack")
+  fi
   if [ "$embeddings" = "true" ]; then
     local -a EMBEDDING_ARGS
     embedding_init_args
-    run_gbrain "$home" init --pglite --non-interactive "${EMBEDDING_ARGS[@]}"
+    run_gbrain "$home" init "${INIT_ARGS[@]}" "${EMBEDDING_ARGS[@]}"
   else
-    run_gbrain "$home" init --pglite --non-interactive --no-embedding
+    run_gbrain "$home" init "${INIT_ARGS[@]}" --no-embedding
   fi
 }
 
@@ -234,12 +252,29 @@ cmd_create() {
     rm -rf "$target"
   fi
 
+  # Schema pack: explicit --schema-pack flag wins; otherwise read it from the
+  # pack's demo.yaml so packs are self-describing. Empty = gbrain default.
+  local schema_pack="$PARSED_SCHEMA_PACK"
+  if [ -z "$schema_pack" ]; then
+    schema_pack="$(schema_pack_from_yaml "$source_pack/demo.yaml")"
+  fi
+
   mkdir -p "$target/repo"
   copy_dir_contents "$source_pack/corpus" "$target/repo"
-  init_brain "$target" "$PARSED_EMBEDDINGS"
+  # Install any schema pack(s) shipped with the demo pack into the brain's own
+  # home so a custom `schema_pack:` resolves at init time. gbrain looks for
+  # user packs under $GBRAIN_HOME/schema-packs/<name>/pack.yaml.
+  if [ -d "$source_pack/schema-pack" ]; then
+    copy_dir_contents "$source_pack/schema-pack" "$target/schema-packs"
+    echo "Installed shipped schema pack(s) into $PARSED_NAME"
+  fi
+  init_brain "$target" "$PARSED_EMBEDDINGS" "$schema_pack"
   import_repo "$target" "$target/repo" "$PARSED_EMBEDDINGS"
 
   echo "Created demo brain: $PARSED_NAME"
+  if [ -n "$schema_pack" ]; then
+    echo "Schema pack: $schema_pack"
+  fi
   if [ -f "$source_pack/demo.yaml" ]; then
     echo "Pack: $pack"
   fi
@@ -267,7 +302,7 @@ cmd_create_empty() {
 
 Use Claude or \`gbrain put\` to add demo pages here.
 EOF
-  init_brain "$target" "$PARSED_EMBEDDINGS"
+  init_brain "$target" "$PARSED_EMBEDDINGS" "$PARSED_SCHEMA_PACK"
   run_gbrain "$target" import "$target/repo" --no-embed
   if [ "$PARSED_EMBEDDINGS" = "true" ]; then
     run_gbrain "$target" embed --stale

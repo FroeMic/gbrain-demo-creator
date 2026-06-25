@@ -1,0 +1,9 @@
+name: fundraising
+title: Founder Fundraising Brain
+schema_pack: gbrain-fundraising
+description: Demo brain for a founder running a Series A — a live data room, a self-running investor CRM, narrative-consistency tracking across decks, and objection-pattern detection across investor calls.
+suggested_questions:
+  - An investor just asked for our latest NRR and cap table — pull it together.
+  - Where does each investor stand, and who's going cold?
+  - Is our story consistent across decks, and which version is landing?
+  - Why do investors keep passing on us?

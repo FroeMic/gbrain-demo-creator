@@ -1,0 +1,32 @@
+# gbrain-fundraising — gbrain-base-v2 + a first-class `meeting` type.
+#
+# base-v2 is the modern DRY/MECE taxonomy but dropped the `meeting` type
+# (calls would fall through to `note`/`source`). Fundraising / CRM brains are
+# call-heavy, so this pack extends base-v2 and re-adds `meeting` (with the
+# `attended` link verb that base-v2 already declares).
+#
+# Shipped inside the demo pack and installed into the brain's own
+# $GBRAIN_HOME/schema-packs/ by `gbrain-demo create`, so the pack is
+# self-contained and reproducible.
+
+api_version: gbrain-schema-pack-v1
+name: gbrain-fundraising
+version: 1.0.0
+description: gbrain-base-v2 plus a first-class meeting type, for call-heavy fundraising / CRM demo brains.
+gbrain_min_version: 0.42.0
+extends: gbrain-base-v2
+
+page_types:
+  - name: meeting
+    primitive: temporal
+    path_prefixes:
+      - meetings/
+      - meeting/
+    aliases:
+      - call
+      - founder-call
+      - investor-call
+      - board-meeting
+      - pitch-meeting
+    extractable: false
+    expert_routing: false
