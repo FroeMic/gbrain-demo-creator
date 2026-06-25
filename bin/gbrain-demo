@@ -261,6 +261,13 @@ cmd_create() {
 
   mkdir -p "$target/repo"
   copy_dir_contents "$source_pack/corpus" "$target/repo"
+  # Install any schema pack(s) shipped with the demo pack into the brain's own
+  # home so a custom `schema_pack:` resolves at init time. gbrain looks for
+  # user packs under $GBRAIN_HOME/schema-packs/<name>/pack.yaml.
+  if [ -d "$source_pack/schema-pack" ]; then
+    copy_dir_contents "$source_pack/schema-pack" "$target/schema-packs"
+    echo "Installed shipped schema pack(s) into $PARSED_NAME"
+  fi
   init_brain "$target" "$PARSED_EMBEDDINGS" "$schema_pack"
   import_repo "$target" "$target/repo" "$PARSED_EMBEDDINGS"
 
