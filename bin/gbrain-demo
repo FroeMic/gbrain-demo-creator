@@ -208,16 +208,16 @@ init_brain() {
   local home="$1"
   local embeddings="${2:-true}"
   local schema_pack="${3:-}"
-  local -a SCHEMA_ARGS=()
+  local -a INIT_ARGS=(--pglite --non-interactive)
   if [ -n "$schema_pack" ]; then
-    SCHEMA_ARGS=(--schema-pack "$schema_pack")
+    INIT_ARGS+=(--schema-pack "$schema_pack")
   fi
   if [ "$embeddings" = "true" ]; then
     local -a EMBEDDING_ARGS
     embedding_init_args
-    run_gbrain "$home" init --pglite --non-interactive "${SCHEMA_ARGS[@]}" "${EMBEDDING_ARGS[@]}"
+    run_gbrain "$home" init "${INIT_ARGS[@]}" "${EMBEDDING_ARGS[@]}"
   else
-    run_gbrain "$home" init --pglite --non-interactive "${SCHEMA_ARGS[@]}" --no-embedding
+    run_gbrain "$home" init "${INIT_ARGS[@]}" --no-embedding
   fi
 }
 

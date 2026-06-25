@@ -6,6 +6,8 @@ import { spawnSync } from "node:child_process";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const cli = join(repoRoot, "bin", "gbrain-demo");
+const builtInPack = "fundraising";
+const builtInSchemaPack = "gbrain-fundraising";
 
 let tmp: string;
 let home: string;
@@ -133,15 +135,15 @@ describe("gbrain-demo", () => {
   });
 
   test("create builds a local brain from a pack and imports corpus", () => {
-    const result = run(["create", "status-loop"]);
+    const result = run(["create", builtInPack]);
 
     expect(result.status).toBe(0);
-    const brain = join(home, ".gbrain-demos", "brains", "status-loop");
+    const brain = join(home, ".gbrain-demos", "brains", builtInPack);
     expect(existsSync(join(brain, ".gbrain", "config.json"))).toBe(true);
     expect(existsSync(join(brain, "repo", "people"))).toBe(true);
     expect(Number(readFileSync(join(brain, "page-count"), "utf8"))).toBeGreaterThan(0);
     const log = readFileSync(join(home, "gbrain.log"), "utf8");
-    expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --embedding-model zeroentropyai:zembed-1 --embedding-dimensions 1280`);
+    expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --schema-pack ${builtInSchemaPack} --embedding-model zeroentropyai:zembed-1 --embedding-dimensions 1280`);
     expect(log).toContain(`GBRAIN_HOME=${brain} gbrain import ${join(brain, "repo")} --no-embed`);
     expect(log).toContain(`GBRAIN_HOME=${brain} gbrain embed --stale`);
     expect(log).toContain("gbrain extract links --source db");
@@ -149,35 +151,35 @@ describe("gbrain-demo", () => {
   });
 
   test("create refuses without an embedding key unless no-embeddings is explicit", () => {
-    const missing = run(["create", "status-loop", "--name", "no-key"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
+    const missing = run(["create", builtInPack, "--name", "no-key"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
     expect(missing.status).not.toBe(0);
     expect(missing.stderr).toContain("Missing embedding provider");
 
-    const allowed = run(["create", "status-loop", "--name", "offline", "--no-embeddings"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
+    const allowed = run(["create", builtInPack, "--name", "offline", "--no-embeddings"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
     expect(allowed.status).toBe(0);
     const brain = join(home, ".gbrain-demos", "brains", "offline");
     const log = readFileSync(join(home, "gbrain.log"), "utf8");
-    expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --no-embedding`);
+    expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --schema-pack ${builtInSchemaPack} --no-embedding`);
   });
 
   test("create loads embedding keys from repo .env", () => {
     writeFileSync(join(repoRoot, ".env"), "ZEROENTROPY_API_KEY=ze_from_env_file\n");
     try {
-      const result = run(["create", "status-loop", "--name", "from-env"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
+      const result = run(["create", builtInPack, "--name", "from-env"], { ZEROENTROPY_API_KEY: undefined, OPENAI_API_KEY: undefined });
 
       expect(result.status).toBe(0);
       const brain = join(home, ".gbrain-demos", "brains", "from-env");
       const log = readFileSync(join(home, "gbrain.log"), "utf8");
-      expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --embedding-model zeroentropyai:zembed-1 --embedding-dimensions 1280`);
+      expect(log).toContain(`GBRAIN_HOME=${brain} gbrain init --pglite --non-interactive --schema-pack ${builtInSchemaPack} --embedding-model zeroentropyai:zembed-1 --embedding-dimensions 1280`);
     } finally {
       rmSync(join(repoRoot, ".env"), { force: true });
     }
   });
 
   test("switch updates the active symlink and refuses unknown brains", () => {
-    expect(run(["create", "status-loop"]).status).toBe(0);
+    expect(run(["create", builtInPack]).status).toBe(0);
 
-    const switched = run(["switch", "status-loop"]);
+    const switched = run(["switch", builtInPack]);
     expect(switched.status).toBe(0);
     expect(resolve(join(home, ".gbrain-demos", "current"))).toBe(join(home, ".gbrain-demos", "current"));
     expect(readFileSync(join(home, ".gbrain-demos", "current", ".gbrain", "config.json"), "utf8")).toContain("pglite");
@@ -204,7 +206,7 @@ describe("gbrain-demo", () => {
     const installed = join(fakeBin, "gbrain-demo-installed");
     symlinkSync(cli, installed);
 
-    const result = runBin(installed, ["create", "status-loop", "--name", "from-symlink"]);
+    const result = runBin(installed, ["create", builtInPack, "--name", "from-symlink"]);
 
     expect(result.status).toBe(0);
     expect(existsSync(join(home, ".gbrain-demos", "brains", "from-symlink", "repo", "people"))).toBe(true);
