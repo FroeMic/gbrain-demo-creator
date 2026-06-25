@@ -1,0 +1,7 @@
+name: status-loop
+title: Founder CTO Status Loop
+description: Demo brain for shipping status, blockers, customer feedback, and plan drift.
+suggested_questions:
+  - What is blocked this week?
+  - Where did the plan drift?
+  - What customer feedback should become tickets?

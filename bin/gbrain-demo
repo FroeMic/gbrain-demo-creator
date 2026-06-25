@@ -1,0 +1,416 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+resolve_root_dir() {
+  local source="${BASH_SOURCE[0]}"
+  while [ -L "$source" ]; do
+    local dir
+    dir="$(cd -P "$(dirname "$source")" && pwd)"
+    source="$(readlink "$source")"
+    case "$source" in
+      /*) ;;
+      *) source="$dir/$source" ;;
+    esac
+  done
+  cd -P "$(dirname "$source")/.." && pwd
+}
+
+ROOT_DIR="$(resolve_root_dir)"
+ENV_FILE="${GBRAIN_DEMO_ENV:-$ROOT_DIR/.env}"
+DEMO_HOME="${GBRAIN_DEMO_HOME:-$HOME/.gbrain-demos}"
+BRAINS_DIR="$DEMO_HOME/brains"
+PACKS_DIR="$DEMO_HOME/packs"
+BIN_DIR="$DEMO_HOME/bin"
+CURRENT_LINK="$DEMO_HOME/current"
+
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+fi
+
+usage() {
+  cat <<'EOF'
+gbrain-demo — local demo brain manager
+
+Usage:
+  gbrain-demo setup
+  gbrain-demo list
+  gbrain-demo create <pack> [--name <brain>] [--force] [--no-embeddings]
+  gbrain-demo create-empty <name> [--force] [--no-embeddings]
+  gbrain-demo switch <brain|real>
+  gbrain-demo pack <brain> --name <pack> [--force]
+  gbrain-demo delete <brain> [--yes]
+EOF
+}
+
+die() {
+  echo "gbrain-demo: $*" >&2
+  exit 1
+}
+
+ensure_base_dirs() {
+  mkdir -p "$BRAINS_DIR" "$PACKS_DIR" "$BIN_DIR"
+}
+
+require_gbrain() {
+  command -v gbrain >/dev/null 2>&1 || die "gbrain is not on PATH. Install GBrain first."
+}
+
+brain_path() {
+  printf '%s/%s' "$BRAINS_DIR" "$1"
+}
+
+pack_path() {
+  local name="$1"
+  if [ -d "$PACKS_DIR/$name" ]; then
+    printf '%s/%s' "$PACKS_DIR" "$name"
+    return
+  fi
+  if [ -d "$ROOT_DIR/demo-packs/$name" ]; then
+    printf '%s/%s' "$ROOT_DIR/demo-packs" "$name"
+    return
+  fi
+  return 1
+}
+
+run_gbrain() {
+  local home="$1"
+  shift
+  env GBRAIN_HOME="$home" gbrain "$@"
+}
+
+copy_dir_contents() {
+  local src="$1"
+  local dest="$2"
+  mkdir -p "$dest"
+  if [ -d "$src" ]; then
+    cp -R "$src"/. "$dest"/
+  fi
+}
+
+write_serve_wrapper() {
+  local wrapper="$BIN_DIR/gbrain-demo-serve"
+  cat > "$wrapper" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exec "__ROOT_DIR__/bin/gbrain-demo-serve"
+EOF
+  perl -0pi -e "s#__ROOT_DIR__#${ROOT_DIR//\\/\\\\}#g" "$wrapper"
+  chmod 755 "$wrapper"
+}
+
+cmd_setup() {
+  require_gbrain
+  ensure_base_dirs
+  write_serve_wrapper
+
+  if command -v claude >/dev/null 2>&1; then
+    claude mcp remove gbrain-demo >/dev/null 2>&1 || true
+    claude mcp add gbrain-demo -- "$BIN_DIR/gbrain-demo-serve"
+    echo "Installed Claude MCP server: gbrain-demo"
+  else
+    cat <<EOF
+Claude Code CLI not found on PATH. Install it, then run:
+  claude mcp add gbrain-demo -- "$BIN_DIR/gbrain-demo-serve"
+EOF
+  fi
+
+  echo "Demo home: $DEMO_HOME"
+}
+
+list_names() {
+  local dir="$1"
+  if [ ! -d "$dir" ]; then return; fi
+  find "$dir" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort | while read -r path; do
+    basename "$path"
+  done
+}
+
+active_name() {
+  if [ -L "$CURRENT_LINK" ]; then
+    basename "$(readlink "$CURRENT_LINK")"
+  else
+    echo "(none)"
+  fi
+}
+
+cmd_list() {
+  ensure_base_dirs
+  echo "Packs:"
+  {
+    list_names "$ROOT_DIR/demo-packs"
+    list_names "$PACKS_DIR"
+  } | sort -u | sed 's/^/  /'
+  echo
+  echo "Brains:"
+  list_names "$BRAINS_DIR" | sed 's/^/  /'
+  echo
+  echo "Active:"
+  echo "  $(active_name)"
+}
+
+parse_name_force() {
+  local default_name="$1"
+  shift
+  PARSED_NAME="$default_name"
+  PARSED_FORCE="false"
+  PARSED_EMBEDDINGS="true"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --name)
+        [ "$#" -ge 2 ] || die "--name requires a value"
+        PARSED_NAME="$2"
+        shift 2
+        ;;
+      --force)
+        PARSED_FORCE="true"
+        shift
+        ;;
+      --no-embeddings|--no-embedding)
+        PARSED_EMBEDDINGS="false"
+        shift
+        ;;
+      *)
+        die "Unknown flag: $1"
+        ;;
+    esac
+  done
+}
+
+embedding_init_args() {
+  if [ "${ZEROENTROPY_API_KEY:-}" != "" ]; then
+    EMBEDDING_ARGS=(--embedding-model zeroentropyai:zembed-1 --embedding-dimensions 1280)
+    return
+  fi
+  if [ "${OPENAI_API_KEY:-}" != "" ]; then
+    EMBEDDING_ARGS=(--embedding-model openai:text-embedding-3-large --embedding-dimensions 1536)
+    return
+  fi
+  die "Missing embedding provider. Set ZEROENTROPY_API_KEY or OPENAI_API_KEY, or pass --no-embeddings for an offline keyword-only demo."
+}
+
+init_brain() {
+  local home="$1"
+  local embeddings="${2:-true}"
+  if [ "$embeddings" = "true" ]; then
+    local -a EMBEDDING_ARGS
+    embedding_init_args
+    run_gbrain "$home" init --pglite --non-interactive "${EMBEDDING_ARGS[@]}"
+  else
+    run_gbrain "$home" init --pglite --non-interactive --no-embedding
+  fi
+}
+
+import_repo() {
+  local home="$1"
+  local repo="$2"
+  local embeddings="${3:-true}"
+  run_gbrain "$home" import "$repo" --no-embed
+  if [ "$embeddings" = "true" ]; then
+    run_gbrain "$home" embed --stale
+  fi
+  run_gbrain "$home" extract links --source db
+  run_gbrain "$home" extract timeline --source db
+}
+
+cmd_create() {
+  [ "$#" -ge 1 ] || die "Usage: gbrain-demo create <pack> [--name <brain>] [--force] [--no-embeddings]"
+  require_gbrain
+  ensure_base_dirs
+  local pack="$1"
+  shift
+  parse_name_force "$pack" "$@"
+
+  local source_pack
+  source_pack="$(pack_path "$pack")" || die "Unknown demo pack: $pack"
+  [ -d "$source_pack/corpus" ] || die "Pack has no corpus directory: $source_pack"
+
+  local target
+  target="$(brain_path "$PARSED_NAME")"
+  if [ -e "$target" ]; then
+    [ "$PARSED_FORCE" = "true" ] || die "Brain already exists: $PARSED_NAME. Re-run with --force to replace it."
+    rm -rf "$target"
+  fi
+
+  mkdir -p "$target/repo"
+  copy_dir_contents "$source_pack/corpus" "$target/repo"
+  init_brain "$target" "$PARSED_EMBEDDINGS"
+  import_repo "$target" "$target/repo" "$PARSED_EMBEDDINGS"
+
+  echo "Created demo brain: $PARSED_NAME"
+  if [ -f "$source_pack/demo.yaml" ]; then
+    echo "Pack: $pack"
+  fi
+}
+
+cmd_create_empty() {
+  [ "$#" -ge 1 ] || die "Usage: gbrain-demo create-empty <name> [--force] [--no-embeddings]"
+  require_gbrain
+  ensure_base_dirs
+  local name="$1"
+  shift
+  parse_name_force "$name" "$@"
+  [ "$PARSED_NAME" = "$name" ] || die "create-empty does not accept --name"
+
+  local target
+  target="$(brain_path "$name")"
+  if [ -e "$target" ]; then
+    [ "$PARSED_FORCE" = "true" ] || die "Brain already exists: $name. Re-run with --force to replace it."
+    rm -rf "$target"
+  fi
+
+  mkdir -p "$target/repo"
+  cat > "$target/repo/README.md" <<EOF
+# $name Demo Brain
+
+Use Claude or \`gbrain put\` to add demo pages here.
+EOF
+  init_brain "$target" "$PARSED_EMBEDDINGS"
+  run_gbrain "$target" import "$target/repo" --no-embed
+  if [ "$PARSED_EMBEDDINGS" = "true" ]; then
+    run_gbrain "$target" embed --stale
+  fi
+  echo "Created empty demo brain: $name"
+}
+
+cmd_switch() {
+  [ "$#" -eq 1 ] || die "Usage: gbrain-demo switch <brain|real>"
+  ensure_base_dirs
+  local name="$1"
+
+  if [ "$name" = "real" ]; then
+    cat >&2 <<'EOF'
+The gbrain-demo connector is for demo brains only.
+Use your normal `gbrain` MCP connector for the real brain.
+EOF
+    exit 1
+  fi
+
+  local target
+  target="$(brain_path "$name")"
+  [ -d "$target" ] || die "Unknown demo brain: $name"
+
+  if [ -e "$CURRENT_LINK" ] && [ ! -L "$CURRENT_LINK" ]; then
+    die "$CURRENT_LINK exists and is not a symlink; refusing to overwrite it."
+  fi
+  rm -f "$CURRENT_LINK"
+  ln -s "$target" "$CURRENT_LINK"
+
+  cat <<EOF
+Switched gbrain-demo to $name.
+Restart Claude Code session if it already had the MCP subprocess running.
+Ask Claude: call get_brain_identity.
+EOF
+}
+
+cmd_pack() {
+  [ "$#" -ge 3 ] || die "Usage: gbrain-demo pack <brain> --name <pack> [--force]"
+  require_gbrain
+  ensure_base_dirs
+  local brain="$1"
+  shift
+  local pack=""
+  local force="false"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --name)
+        [ "$#" -ge 2 ] || die "--name requires a value"
+        pack="$2"
+        shift 2
+        ;;
+      --force)
+        force="true"
+        shift
+        ;;
+      *)
+        die "Unknown flag: $1"
+        ;;
+    esac
+  done
+  [ -n "$pack" ] || die "--name <pack> is required"
+
+  local source_brain
+  source_brain="$(brain_path "$brain")"
+  [ -d "$source_brain" ] || die "Unknown demo brain: $brain"
+
+  local target_pack="$PACKS_DIR/$pack"
+  if [ -e "$target_pack" ]; then
+    [ "$force" = "true" ] || die "Pack already exists: $pack. Re-run with --force to replace it."
+    rm -rf "$target_pack"
+  fi
+
+  local tmp
+  tmp="$(mktemp -d)"
+  run_gbrain "$source_brain" export --dir "$tmp"
+
+  mkdir -p "$target_pack/corpus"
+  copy_dir_contents "$tmp" "$target_pack/corpus"
+  rm -rf "$tmp"
+  cat > "$target_pack/demo.yaml" <<EOF
+name: $pack
+source_brain: $brain
+created_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+suggested_questions: []
+EOF
+  cat > "$target_pack/storyboard.md" <<EOF
+# $pack Demo Storyboard
+
+Add the demo flow and suggested questions here.
+EOF
+
+  echo "Created demo pack: $pack"
+}
+
+cmd_delete() {
+  [ "$#" -ge 1 ] || die "Usage: gbrain-demo delete <brain> [--yes]"
+  ensure_base_dirs
+  local name="$1"
+  shift
+  local yes="false"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --yes) yes="true"; shift ;;
+      *) die "Unknown flag: $1" ;;
+    esac
+  done
+
+  local target
+  target="$(brain_path "$name")"
+  [ -d "$target" ] || die "Unknown demo brain: $name"
+  if [ -L "$CURRENT_LINK" ] && [ "$(readlink "$CURRENT_LINK")" = "$target" ]; then
+    die "Cannot delete active demo brain: $name"
+  fi
+  if [ "$yes" != "true" ]; then
+    printf 'Delete demo brain "%s"? [y/N] ' "$name" >&2
+    read -r answer
+    case "$answer" in
+      y|Y|yes|YES) ;;
+      *) die "Delete cancelled" ;;
+    esac
+  fi
+  rm -rf "$target"
+  echo "Deleted demo brain: $name"
+}
+
+main() {
+  local cmd="${1:-}"
+  if [ -z "$cmd" ] || [ "$cmd" = "--help" ] || [ "$cmd" = "-h" ]; then
+    usage
+    exit 0
+  fi
+  shift
+  case "$cmd" in
+    setup) cmd_setup "$@" ;;
+    list) cmd_list "$@" ;;
+    create) cmd_create "$@" ;;
+    create-empty) cmd_create_empty "$@" ;;
+    switch) cmd_switch "$@" ;;
+    pack) cmd_pack "$@" ;;
+    delete) cmd_delete "$@" ;;
+    *) usage >&2; exit 1 ;;
+  esac
+}
+
+main "$@"

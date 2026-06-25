@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+resolve_root_dir() {
+  local source="${BASH_SOURCE[0]}"
+  while [ -L "$source" ]; do
+    local dir
+    dir="$(cd -P "$(dirname "$source")" && pwd)"
+    source="$(readlink "$source")"
+    case "$source" in
+      /*) ;;
+      *) source="$dir/$source" ;;
+    esac
+  done
+  cd -P "$(dirname "$source")/.." && pwd
+}
+
+ROOT_DIR="$(resolve_root_dir)"
+ENV_FILE="${GBRAIN_DEMO_ENV:-$ROOT_DIR/.env}"
+
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+fi
+
+GBRAIN_HOME="${GBRAIN_HOME:-$HOME/.gbrain-demos/current}"
+GBRAIN_BIN="${GBRAIN_BIN:-gbrain}"
+
+exec env GBRAIN_HOME="$GBRAIN_HOME" "$GBRAIN_BIN" serve
